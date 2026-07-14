@@ -54,7 +54,7 @@ A conventional stereo record uses a nominal V-shaped groove, but its signal is r
 ## 5. Known limitations
 - Preview is an approximate 2D rendering, not the actual STL mesh.
 - STL generation allocates the final binary buffer directly, but the maximum segment settings can still require hundreds of MB.
-- The mesh is generated with a sampled height field rather than a true swept cutter geometry.
+- The top surface uses an adaptive polar mesh whose constrained edges follow every groove shoulder and groove bottom. It remains a faceted approximation rather than an exact CAD boolean sweep.
 - High cycles/rev can alias if angular resolution is too low.
 - Groove width and depth can be specified below practical printability.
 - No STL re-import or watertightness test is built into the UI.
@@ -68,6 +68,12 @@ A conventional stereo record uses a nominal V-shaped groove, but its signal is r
 - Pitch overlap and angular undersampling are reported as warnings.
 - A zero-diameter center uses triangle fans instead of degenerate center quads.
 - Binary triangles are serialized directly into the STL buffer to avoid a large intermediate object graph.
+
+## 5.2 Continuous-groove mesh fix in 2.3
+- Replaced the uniform radial height-field grid with adaptive angular cross-sections.
+- Every V-groove bottom, round-groove profile point, and square-groove wall is explicitly sampled.
+- Matching profile points in adjacent angular sections are constrained to share mesh edges, preventing slicers from turning the groove into disconnected capsule-shaped pits.
+- Flat regions retain radial subdivision while the groove band concentrates triangles only where the profile needs them.
 
 ## 6. Recommended next changes, in priority order
 

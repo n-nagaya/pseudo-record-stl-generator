@@ -193,24 +193,32 @@ function grooveDepthAt(delta, x){
   const q=a/h;
   return x.grooveD*Math.sqrt(Math.max(0,1-q*q));
 }
-function nearestSpiralDelta(r, theta, x){
-  const Rout=x.outerD/2-x.outerMargin;
-  const Rin=x.innerD/2+x.innerMargin;
-  const b=x.pitch/(2*Math.PI);
-  const totalTurns=Math.max(0,(Rout-Rin)/x.pitch);
-  if(totalTurns<=0) return {delta:1e9,phi:0,rNorm:0};
-  const kFloat=(r-Rin-b*theta)/x.pitch;
-  const k=Math.round(kFloat);
-  const phi=theta+2*Math.PI*k;
-  const rNorm=clamp(phi/(2*Math.PI*totalTurns),0,1);
-  const shift=x.amp*Math.sin(phaseAt(phi,rNorm,x));
-  const rs=Rin+b*phi+shift;
-  if(phi<0 || phi>2*Math.PI*totalTurns) return {delta:1e9,phi,rNorm};
-  return {delta:r-rs,phi,rNorm};
-}
-function topZ(r,theta,x){
-  const g=nearestSpiralDelta(r,theta,x);
-  return x.thickness - grooveDepthAt(g.delta,x);
+
+function effectiveAmplitude(x){return x.mode==="none"?0:x.amp}
+
+function grooveProfileSamples(x){
+  const h=x.grooveW/2;
+  if(x.profile==="v") return [
+    {offset:-h,depth:0},
+    {offset:0,depth:x.grooveD},
+    {offset:h,depth:0}
+  ];
+  if(x.profile==="square"){
+    const e=Math.min(h/4,Math.max(0.001,x.grooveW/200));
+    return [
+      {offset:-h,depth:0},
+      {offset:-h+e,depth:x.grooveD},
+      {offset:h-e,depth:x.grooveD},
+      {offset:h,depth:0}
+    ];
+  }
+  const samples=[];
+  const divisions=8;
+  for(let i=0;i<=divisions;i++){
+    const q=-1+2*i/divisions;
+    samples.push({offset:q*h,depth:x.grooveD*Math.sqrt(Math.max(0,1-q*q))});
+  }
+  return samples;
 }
 
 function validationFor(x){
@@ -223,21 +231,136 @@ function validationFor(x){
   const discOuter=x.outerD/2;
   const grooveInner=discInner+x.innerMargin;
   const grooveOuter=discOuter-x.outerMargin;
-  const effectiveAmp=x.mode==="none"?0:x.amp;
+  const effectiveAmp=effectiveAmplitude(x);
   if(!(x.outerD>x.innerD) || !(grooveOuter>grooveInner)) errors.push("内周・外周マージンにより溝領域がありません");
   if(x.grooveD>=x.thickness) errors.push("溝深さは基板厚より小さくしてください");
   if(grooveInner-effectiveAmp-x.grooveW/2<discInner || grooveOuter+effectiveAmp+x.grooveW/2>discOuter)
     errors.push("変調を含む溝が円盤外周または中心穴へ達します");
-  if(x.grooveW+2*effectiveAmp>=x.pitch) warnings.push("溝幅と変調に対してピッチが小さく、隣接ターンが重なる可能性があります");
+  if(x.grooveW+2*effectiveAmp>=x.pitch) errors.push("溝幅と変調に対してピッチが小さく、隣接ターンが重なります");
   const maxCpr=x.mode==="none"?0:Math.max(x.cpr,x.mode==="constant"?x.cpr:x.cpr2);
   if(maxCpr>0 && x.angularSeg/maxCpr<8) warnings.push("円周方向分割が不足しています（変調1周期あたり8点未満）");
   return {errors,warnings};
 }
 
-function triangleCount(x){
+function meshPlan(x){
   const nr=Math.max(20,Math.floor(x.radialSeg));
   const nt=Math.max(60,Math.floor(x.angularSeg));
-  return x.innerD>0 ? 4*nr*nt+4*nt : 4*nr*nt;
+  const rin=x.innerD/2, rout=x.outerD/2;
+  const grooveInner=x.innerD/2+x.innerMargin;
+  const grooveOuter=x.outerD/2-x.outerMargin;
+  const totalTurns=(grooveOuter-grooveInner)/x.pitch;
+  const totalPhi=2*Math.PI*totalTurns;
+  const amp=effectiveAmplitude(x);
+  const h=x.grooveW/2;
+  const radialStep=(rout-rin)/nr;
+  const innerSafe=grooveInner-amp-h;
+  const outerSafe=grooveOuter+amp+h;
+  const innerSteps=Math.max(1,Math.ceil((innerSafe-rin)/radialStep));
+  const outerSteps=Math.max(1,Math.ceil((rout-outerSafe)/radialStep));
+  const profileSamples=grooveProfileSamples(x);
+  const maxGap=Math.max(0,x.pitch+2*amp-x.grooveW);
+  const gapSteps=Math.max(1,Math.ceil(maxGap/radialStep));
+  const activeCount=theta=>theta>totalPhi+1e-10
+    ? 0
+    : Math.max(0,Math.floor((totalPhi-theta)/(2*Math.PI)+1e-10)+1);
+  const columnLength=theta=>{
+    const grooves=activeCount(theta);
+    return 2+(innerSteps-1)+(outerSteps-1)+grooves*profileSamples.length+
+      Math.max(0,grooves-1)*(gapSteps-1);
+  };
+  let columnLengthSum=0;
+  for(let j=0;j<nt;j++) columnLengthSum+=columnLength(2*Math.PI*j/nt);
+  const topTriangles=2*columnLengthSum-(rin===0?3*nt:2*nt);
+  const bottomTriangles=rin>0?2*nr*nt:(2*nr-1)*nt;
+  const wallTriangles=2*nt+(rin>0?2*nt:0);
+  return {nr,nt,rin,rout,grooveInner,grooveOuter,totalTurns,totalPhi,amp,h,
+    radialStep,innerSafe,outerSafe,innerSteps,outerSteps,profileSamples,gapSteps,
+    activeCount,columnLength,count:topTriangles+bottomTriangles+wallTriangles};
+}
+
+function triangleCount(x){
+  return meshPlan(x).count;
+}
+
+function buildTopColumn(theta,x,plan,turnOffset=0){
+  const points=[];
+  const add=(r,z,key)=>points.push({r,z,key});
+  add(plan.rin,x.thickness,"inner:0");
+  for(let i=1;i<plan.innerSteps;i++){
+    const r=plan.rin+(plan.innerSafe-plan.rin)*(i/plan.innerSteps);
+    add(r,x.thickness,`inner:${i}`);
+  }
+
+  const grooveCount=plan.activeCount(theta);
+  const grooves=[];
+  for(let k=0;k<grooveCount;k++){
+    const phi=theta+2*Math.PI*k;
+    const rNorm=clamp(phi/plan.totalPhi,0,1);
+    const shift=plan.amp*Math.sin(phaseAt(phi,rNorm,x));
+    grooves.push({center:plan.grooveInner+x.pitch*phi/(2*Math.PI)+shift,identity:k+turnOffset});
+  }
+
+  for(let k=0;k<grooves.length;k++){
+    const groove=grooves[k];
+    for(let s=0;s<plan.profileSamples.length;s++){
+      const sample=plan.profileSamples[s];
+      add(groove.center+sample.offset,x.thickness-sample.depth,`groove:${groove.identity}:${s}`);
+    }
+    if(k+1<grooves.length){
+      const left=groove.center+plan.h;
+      const right=grooves[k+1].center-plan.h;
+      for(let q=1;q<plan.gapSteps;q++){
+        add(left+(right-left)*(q/plan.gapSteps),x.thickness,`gap:${groove.identity}:${q}`);
+      }
+    }
+  }
+
+  for(let i=1;i<plan.outerSteps;i++){
+    const r=plan.outerSafe+(plan.rout-plan.outerSafe)*(i/plan.outerSteps);
+    add(r,x.thickness,`outer:${i}`);
+  }
+  add(plan.rout,x.thickness,"outer:0");
+
+  for(let i=1;i<points.length;i++){
+    if(!(points[i].r>points[i-1].r)) throw new Error("adaptive radial samples are not ordered");
+  }
+  if(points.length!==plan.columnLength(theta)) throw new Error("adaptive column length mismatch");
+  return points;
+}
+
+function emitTopWedge(a,b,thetaA,thetaB,plan,emit){
+  const xyz=(p,theta)=>[p.r*Math.cos(theta),p.r*Math.sin(theta),p.z];
+  const bByKey=new Map(b.map((p,i)=>[p.key,i]));
+  const anchors=[];
+  let lastB=-1;
+  for(let i=0;i<a.length;i++){
+    const ib=bByKey.get(a[i].key);
+    if(ib!==undefined && ib>lastB){anchors.push([i,ib]);lastB=ib}
+  }
+  if(anchors.length<2 || anchors[0][0]!==0 || anchors[0][1]!==0 ||
+     anchors[anchors.length-1][0]!==a.length-1 || anchors[anchors.length-1][1]!==b.length-1)
+    throw new Error("adaptive column anchors are incomplete");
+
+  for(let band=0;band<anchors.length-1;band++){
+    let ia=anchors[band][0], ib=anchors[band][1];
+    const endA=anchors[band+1][0], endB=anchors[band+1][1];
+    while(ia<endA || ib<endB){
+      const sameCenter=plan.rin===0 && ia===0 && ib===0;
+      const nextA=ia<endA?a[ia+1].r:Infinity;
+      const nextB=ib<endB?b[ib+1].r:Infinity;
+      if(ia<endA && ib<endB && Math.abs(nextA-nextB)<1e-10){
+        emit(xyz(a[ia],thetaA),xyz(a[ia+1],thetaA),xyz(b[ib+1],thetaB));
+        if(!sameCenter) emit(xyz(a[ia],thetaA),xyz(b[ib+1],thetaB),xyz(b[ib],thetaB));
+        ia++;ib++;
+      }else if(ia<endA && nextA<nextB){
+        if(!sameCenter) emit(xyz(a[ia],thetaA),xyz(a[ia+1],thetaA),xyz(b[ib],thetaB));
+        ia++;
+      }else{
+        if(!sameCenter) emit(xyz(a[ia],thetaA),xyz(b[ib+1],thetaB),xyz(b[ib],thetaB));
+        ib++;
+      }
+    }
+  }
 }
 
 function updatePreview(){
@@ -297,7 +420,7 @@ function updatePreview(){
 
   const f1=x.cpr*x.rpm/60;
   const f2=(x.mode==="constant"?x.cpr:x.cpr2)*x.rpm/60;
-  const tri=triangleCount(x);
+  const tri=geometryValid?triangleCount(x):0;
   document.getElementById("sOuter").textContent=(x.outerD/2).toFixed(1)+" mm";
   document.getElementById("sBand").textContent=Math.max(0,Rout-Rin).toFixed(1)+" mm";
   document.getElementById("sTurns").textContent=totalTurns.toFixed(1);
@@ -336,10 +459,9 @@ async function exportSTL(){
     document.getElementById("status").textContent="STL出力不可："+validation.errors.join("／");
     return;
   }
-  const nr=Math.max(20,Math.floor(x.radialSeg));
-  const nt=Math.max(60,Math.floor(x.angularSeg));
-  const rin=x.innerD/2, rout=x.outerD/2;
-  const count=triangleCount(x);
+  const plan=meshPlan(x);
+  const {nr,nt,rin,rout}=plan;
+  const count=plan.count;
   const buf=new ArrayBuffer(84+count*50);
   const view=new DataView(buf);
   const title="Pseudo Record Generator";
@@ -348,38 +470,47 @@ async function exportSTL(){
   let off=84, written=0;
   const emit=(a,b,c)=>{off=writeTri(view,off,a,b,c);written++};
 
-  const top=(i,j)=>{
-    const r=rin+(rout-rin)*(i/nr), th=(rin===0 && i===0)?0:2*Math.PI*(j/nt);
-    return [r*Math.cos(th),r*Math.sin(th),topZ(r,th,x)];
-  };
   const bot=(i,j)=>{
-    const r=rin+(rout-rin)*(i/nr), th=2*Math.PI*(j/nt);
+    const r=rin+(rout-rin)*(i/nr), th=(rin===0 && i===0)?0:2*Math.PI*(j/nt);
     return [r*Math.cos(th),r*Math.sin(th),0];
   };
   document.getElementById("status").textContent="STLメッシュ生成中…";
   document.getElementById("bar").style.width="10%";
   await new Promise(r=>setTimeout(r,20));
 
+  let columnA=buildTopColumn(0,x,plan,0);
+  for(let j=0;j<nt;j++){
+    const j1=(j+1)%nt;
+    const thetaA=2*Math.PI*j/nt;
+    const thetaB=2*Math.PI*j1/nt;
+    const columnB=j===nt-1?buildTopColumn(0,x,plan,-1):buildTopColumn(thetaB,x,plan,0);
+    emitTopWedge(columnA,columnB,thetaA,thetaB,plan,emit);
+    columnA=columnB;
+    if(j%20===0){
+      document.getElementById("bar").style.width=(10+40*j/nt)+"%";
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }
+
   for(let i=0;i<nr;i++){
     for(let j=0;j<nt;j++){
       const j1=(j+1)%nt;
-      let a=top(i,j),b=top(i+1,j),c=top(i+1,j1),d=top(i,j1);
-      if(rin===0 && i===0) emit(a,b,c); else {emit(a,b,c);emit(a,c,d)}
-      a=bot(i,j);b=bot(i,j1);c=bot(i+1,j1);d=bot(i+1,j);
+      let a=bot(i,j),b=bot(i,j1),c=bot(i+1,j1),d=bot(i+1,j);
       if(rin===0 && i===0) emit(a,c,d); else {emit(a,b,c);emit(a,c,d)}
     }
     if(i%20===0){
-      document.getElementById("bar").style.width=(10+65*i/nr)+"%";
+      document.getElementById("bar").style.width=(50+30*i/nr)+"%";
       await new Promise(r=>setTimeout(r,0));
     }
   }
 
   for(let j=0;j<nt;j++){
     const j1=(j+1)%nt;
-    let a=top(nr,j),b=bot(nr,j),c=bot(nr,j1),d=top(nr,j1);
+    const th=2*Math.PI*j/nt, th1=2*Math.PI*j1/nt;
+    let a=[rout*Math.cos(th),rout*Math.sin(th),x.thickness],b=bot(nr,j),c=bot(nr,j1),d=[rout*Math.cos(th1),rout*Math.sin(th1),x.thickness];
     emit(a,b,c);emit(a,c,d);
     if(rin>0){
-      a=top(0,j);b=top(0,j1);c=bot(0,j1);d=bot(0,j);
+      a=[rin*Math.cos(th),rin*Math.sin(th),x.thickness];b=[rin*Math.cos(th1),rin*Math.sin(th1),x.thickness];c=bot(0,j1);d=bot(0,j);
       emit(a,b,c);emit(a,c,d);
     }
   }
