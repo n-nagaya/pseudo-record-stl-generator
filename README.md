@@ -50,12 +50,11 @@
 | 水平変調振幅 | 一般音源で約0.02 mm、低音の強い音源で約0.07 mmの製造例 |
 | 垂直変調振幅 | 約0.005〜0.01 mmの製造例 |
 
-AESの技術論文では、12インチLPの記録半径を外側146.05 mm、内側60.325 mmとし、片面22.5分の例から平均溝ピッチを約0.115 mmと見積もっています。歴史的な試験盤には200〜320 grooves/inch、すなわち約0.127〜0.079 mm/revの条件があります。プレス工場TAKTの製造目安では、一般音源の溝幅40 µm、水平振幅20 µm、垂直振幅10 µmが例示されています。
+公開特許US7345975B2のTable 1では、33 1/3 rpmマイクログルーブ盤について、記録半径を外側146.05 mm・内側60.33 mm、溝上端幅を25〜75 µm、溝間隔を84〜125 µm、最大変調振幅を38〜50 µmと整理しています。片面22.5分を33 1/3 rpmで再生する例では、約750回転を約85.7 mmの半径範囲へ収めるため、平均溝ピッチは計算上約0.115 mmになります。プレス工場TAKTの製造目安では、一般音源の溝幅40 µm、水平振幅20 µm、垂直振幅10 µmが例示されています。
 
 参考資料：
 
-- [AES: Sizes and Shapes That Matter](https://www.aes.org/e-lib/download.cfm/22236.pdf?ID=22236)
-- [Library of Congress: Preservation and Storage of Sound Recordings](https://tile.loc.gov/storage-services/master/mbrs/recording_preservation/manuals/REPORT--Preservation%20and%20Storage%20of%20Sound%20Recordings%20%28Lemcoe%2C%20M.M.%29%20%281957%29.pdf)
+- [Google Patents: US7345975B2, Table 1](https://patents.google.com/patent/US7345975B2/en)
 - [TAKT Direct: Recommended Value Specification for Vinyl Mastering](https://www.takt-direct.com/templates-faq/)
 - [Stamper Discs: The physical attributes of a stamper](https://www.stamperdiscs.com/?p=4004)
 
