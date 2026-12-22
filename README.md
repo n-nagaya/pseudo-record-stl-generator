@@ -72,3 +72,11 @@ A1 miniは0.2 mmノズルにも対応しています。細い溝を比較する�
 
 ## 内周マージンの定義
 本ツールでは、中心穴の縁から溝開始位置までを内周マージンとします。12インチLPでは約57 mmですが、多くはラベル・リードアウト領域です。
+
+## 生成AIの利用について / Use of Generative AI
+
+本実装のコードは、OpenAI の生成AI「ChatGPT」を用いて作成しました。
+設計方針の決定と内容の確認は n-nagaya が行い、公開内容の責任は n-nagaya が負います。
+
+The code in this repository was written using ChatGPT, a generative AI by OpenAI.
+Design decisions and review were carried out by n-nagaya, who takes full responsibility for the published content.
